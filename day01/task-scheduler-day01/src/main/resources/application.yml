@@ -1,0 +1,51 @@
+spring:
+  application:
+    name: task-scheduler-day01
+
+  # H2 in-memory DB — zero setup, perfect for Day 1
+  datasource:
+    url: jdbc:h2:mem:taskscheduler;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+
+  h2:
+    console:
+      enabled: true          # Visit http://localhost:8080/h2-console
+      path: /h2-console
+
+  jpa:
+    database-platform: org.hibernate.dialect.H2Dialect
+    hibernate:
+      ddl-auto: create-drop  # Auto-create schema from entities — Day 1 only
+    show-sql: false           # Set true to see every SQL in logs
+
+  thymeleaf:
+    cache: false              # Hot-reload templates in dev
+
+server:
+  port: 8080
+
+# Expose all actuator endpoints for Day 1 exploration
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,scheduledtasks,threaddump
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    com.taskscheduler: INFO
+    org.springframework.scheduling: INFO
+
+---
+# Docker profile — override for container use
+spring:
+  config:
+    activate:
+      on-profile: docker
+  datasource:
+    url: jdbc:h2:mem:taskscheduler;DB_CLOSE_DELAY=-1

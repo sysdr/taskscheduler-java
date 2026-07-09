@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Task Scheduler — Day 01 Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    /* ── Design tokens ─────────────────────────────────────────── */
+    :root {
+      --color-primary:   #1F4E79;
+      --color-accent:    #FF6B35;
+      --color-success:   #00897B;
+      --color-danger:    #C62828;
+      --color-warning:   #F57F17;
+      --color-bg:        #EFF6FF;
+      --color-surface:   #FFFFFF;
+      --color-border:    #DBEAFE;
+      --color-text:      #1E293B;
+      --color-muted:     #64748B;
+      --shadow-card:     0 2px 14px rgba(31,78,121,0.10);
+      --radius:          12px;
+      --radius-sm:       8px;
+      --transition:      0.2s ease;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+      background: var(--color-bg);
+      color: var(--color-text);
+      min-height: 100vh;
+    }
+
+    /* ── Top bar ────────────────────────────────────────────────── */
+    .topbar {
+      background: var(--color-primary);
+      color: #fff;
+      padding: 0 28px;
+      height: 58px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+    }
+    .topbar-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+    }
+    .topbar-brand span.badge {
+      background: var(--color-accent);
+      color: #fff;
+      font-size: 0.65rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 20px;
+      letter-spacing: 0.5px;
+    }
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      font-size: 0.8rem;
+      opacity: 0.85;
+    }
+    .live-dot {
+      width: 8px; height: 8px;
+      background: #4ADE80;
+      border-radius: 50%;
+      display: inline-block;
+      animation: pulse 1.6s infinite;
+    }
+    @keyframes pulse {
+      0%,100% { opacity: 1; transform: scale(1); }
+      50%      { opacity: 0.5; transform: scale(1.3); }
+    }
+
+    /* ── Main layout ───────────────────────────────────────────── */
+    .main { max-width: 1200px; margin: 0 auto; padding: 28px 20px; }
+
+    /* ── Stat cards ────────────────────────────────────────────── */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .stat-card {
+      background: var(--color-surface);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+      box-shadow: var(--shadow-card);
+      border-left: 4px solid var(--color-primary);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .stat-card.accent  { border-color: var(--color-accent); }
+    .stat-card.success { border-color: var(--color-success); }
+    .stat-card.danger  { border-color: var(--color-danger);  }
+    .stat-label { font-size: 0.72rem; font-weight: 600; color: var(--color-muted); text-transform: uppercase; letter-spacing: 0.6px; }
+    .stat-value { font-size: 2rem; font-weight: 800; color: var(--color-primary); line-height: 1; }
+    .stat-card.accent  .stat-value { color: var(--color-accent);   }
+    .stat-card.success .stat-value { color: var(--color-success);  }
+    .stat-card.danger  .stat-value { color: var(--color-danger);   }
+    .stat-sub   { font-size: 0.73rem; color: var(--color-muted); }
+
+    /* ── Section heading ───────────────────────────────────────── */
+    .section-title {
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--color-primary);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .section-title::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--color-border);
+    }
+
+    /* ── Two-column row ────────────────────────────────────────── */
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+    @media (max-width: 768px) { .row-2 { grid-template-columns: 1fr; } }
+
+    /* ── Card wrapper ──────────────────────────────────────────── */
+    .card {
+      background: var(--color-surface);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-card);
+      padding: 20px 22px;
+    }
+    .chart-wrapper { position: relative; height: 200px; }
+
+    /* ── Task summary table ────────────────────────────────────── */
+    .summary-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    .summary-table th {
+      text-align: left; padding: 8px 10px;
+      font-size: 0.7rem; font-weight: 700;
+      color: var(--color-muted); text-transform: uppercase; letter-spacing: 0.5px;
+      border-bottom: 2px solid var(--color-border);
+    }
+    .summary-table td { padding: 10px 10px; border-bottom: 1px solid var(--color-border); }
+    .summary-table tr:last-child td { border-bottom: none; }
+    .summary-table tr:hover td { background: var(--color-bg); }
+
+    /* ── Execution log table ───────────────────────────────────── */
+    .log-section { margin-bottom: 32px; }
+    .log-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    .log-table th {
+      text-align: left; padding: 8px 12px;
+      font-size: 0.68rem; font-weight: 700; color: var(--color-muted);
+      text-transform: uppercase; letter-spacing: 0.5px;
+      background: var(--color-bg);
+      border-bottom: 2px solid var(--color-border);
+    }
+    .log-table td { padding: 9px 12px; border-bottom: 1px solid var(--color-border); }
+    .log-table tr:hover td { background: #F8FAFF; }
+
+    .badge-task {
+      display: inline-block; padding: 3px 9px;
+      border-radius: 20px; font-size: 0.68rem; font-weight: 700;
+    }
+    .badge-heartbeat { background: #DBEAFE; color: #1E40AF; }
+    .badge-cleanup   { background: #D1FAE5; color: #065F46; }
+    .badge-report    { background: #FEF3C7; color: #92400E; }
+
+    .status-dot {
+      display: inline-block; width: 8px; height: 8px;
+      border-radius: 50%; margin-right: 6px;
+    }
+    .status-success { background: var(--color-success); }
+    .status-failed  { background: var(--color-danger);  }
+
+    .thread-chip {
+      background: #F1F5F9; color: var(--color-muted);
+      border-radius: 4px; padding: 2px 6px;
+      font-family: 'Fira Code', 'Courier New', monospace;
+      font-size: 0.72rem;
+    }
+    .duration { font-family: 'Fira Code', 'Courier New', monospace; color: var(--color-muted); font-size: 0.78rem; }
+
+    .refresh-info { font-size: 0.72rem; color: var(--color-muted); margin-bottom: 10px; }
+    #last-refresh  { font-weight: 600; color: var(--color-primary); }
+  </style>
+</head>
+<body>
+
+<!-- ── Top bar ─────────────────────────────────────────────────── -->
+<div class="topbar">
+  <div class="topbar-brand">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+    </svg>
+    Task Scheduler
+    <span class="badge">DAY 01</span>
+    <span style="font-weight:400; opacity:0.7; font-size:0.85rem;">Intro &amp; Spring Boot Scaffold</span>
+  </div>
+  <div class="topbar-right">
+    <span><span class="live-dot"></span> Live</span>
+    <span id="clock">--:--:--</span>
+    <span>Java 17 + Spring Boot 3.2</span>
+  </div>
+</div>
+
+<!-- ── Main ────────────────────────────────────────────────────── -->
+<div class="main">
+
+  <!-- Stat cards -->
+  <div class="stats-grid" id="stats-grid">
+    <div class="stat-card">
+      <div class="stat-label">Total Executions</div>
+      <div class="stat-value" id="total-runs" th:text="${#lists.size(logs)}">—</div>
+      <div class="stat-sub">All tasks combined</div>
+    </div>
+    <div class="stat-card success">
+      <div class="stat-label">Successes</div>
+      <div class="stat-value" id="total-success">—</div>
+      <div class="stat-sub">STATUS = SUCCESS</div>
+    </div>
+    <div class="stat-card danger">
+      <div class="stat-label">Failures</div>
+      <div class="stat-value" id="total-failures">—</div>
+      <div class="stat-sub">STATUS = FAILED</div>
+    </div>
+    <div class="stat-card accent">
+      <div class="stat-label">Active Tasks</div>
+      <div class="stat-value">3</div>
+      <div class="stat-sub">heartbeat · cleanup · report</div>
+    </div>
+  </div>
+
+  <!-- Charts + summary row -->
+  <div class="row-2">
+    <div class="card">
+      <div class="section-title">Executions per Task</div>
+      <div class="chart-wrapper">
+        <canvas id="taskChart"></canvas>
+      </div>
+    </div>
+    <div class="card">
+      <div class="section-title">Task Summary</div>
+      <table class="summary-table" id="summary-table">
+        <thead>
+          <tr>
+            <th>Task</th>
+            <th>Total</th>
+            <th>Success</th>
+            <th>Failed</th>
+            <th>Avg ms</th>
+          </tr>
+        </thead>
+        <tbody id="summary-body">
+          <tr th:each="s : ${summaries}">
+            <td th:text="${s.name}">—</td>
+            <td th:text="${s.total}">0</td>
+            <td th:text="${s.successes}">0</td>
+            <td th:text="${s.failures}">0</td>
+            <td th:text="${#numbers.formatDecimal(s.avgDurationMs, 1, 0)}">0</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Execution log -->
+  <div class="log-section">
+    <div class="section-title">Recent Executions</div>
+    <div class="refresh-info">Auto-refreshes every 5 s &nbsp;|&nbsp; Last update: <span id="last-refresh">loading…</span></div>
+    <div class="card" style="padding:0; overflow:hidden;">
+      <table class="log-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Task</th>
+            <th>Status</th>
+            <th>Thread</th>
+            <th>Executed At</th>
+            <th>Duration</th>
+          </tr>
+        </thead>
+        <tbody id="log-body">
+          <tr th:each="log, iter : ${logs}">
+            <td th:text="${iter.count}" style="color:var(--color-muted)">1</td>
+            <td>
+              <span class="badge-task"
+                    th:classappend="${log.taskName == 'heartbeat-task'} ? 'badge-heartbeat'
+                                 : (${log.taskName == 'cleanup-task'}  ? 'badge-cleanup'
+                                 : 'badge-report')"
+                    th:text="${log.taskName}">task</span>
+            </td>
+            <td>
+              <span class="status-dot"
+                    th:classappend="${log.status.name() == 'SUCCESS'} ? 'status-success' : 'status-failed'"></span>
+              <span th:text="${log.status}">SUCCESS</span>
+            </td>
+            <td><span class="thread-chip" th:text="${log.threadName}">thread</span></td>
+            <td th:text="${#temporals.format(log.executedAt, 'HH:mm:ss', #locale)}">00:00:00</td>
+            <td><span class="duration" th:text="${log.durationMs} + ' ms'">0 ms</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div><!-- /main -->
+
+<script>
+// ── Clock ─────────────────────────────────────────────────────────
+function updateClock() {
+  document.getElementById('clock').textContent =
+    new Date().toLocaleTimeString('en-GB');
+}
+setInterval(updateClock, 1000); updateClock();
+
+// ── Chart.js setup ────────────────────────────────────────────────
+const COLORS = { heartbeat: '#1F4E79', cleanup: '#00897B', report: '#FF6B35' };
+const chartCtx = document.getElementById('taskChart').getContext('2d');
+let taskChart = new Chart(chartCtx, {
+  type: 'bar',
+  data: { labels: [], datasets: [
+    { label: 'Success', data: [], backgroundColor: '#00897B', borderRadius: 4 },
+    { label: 'Failed',  data: [], backgroundColor: '#C62828', borderRadius: 4 },
+  ]},
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { position: 'bottom', labels: { font: { size: 11 } } } },
+    scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0 } } }
+  }
+});
+
+// ── Live polling every 5 seconds ──────────────────────────────────
+async function refresh() {
+  try {
+    const res  = await fetch('/api/tasks/live');
+    const data = await res.json();
+
+    // Update stat cards
+    const total   = data.totalRuns || 0;
+    const success = data.summaries.reduce((a,s) => a + (s.successes||0), 0);
+    const failed  = data.summaries.reduce((a,s) => a + (s.failures||0),  0);
+    document.getElementById('total-runs').textContent     = total;
+    document.getElementById('total-success').textContent  = success;
+    document.getElementById('total-failures').textContent = failed;
+
+    // Update chart
+    const names  = data.summaries.map(s => s.name);
+    const succ   = data.summaries.map(s => s.successes || 0);
+    const fail   = data.summaries.map(s => s.failures  || 0);
+    taskChart.data.labels           = names;
+    taskChart.data.datasets[0].data = succ;
+    taskChart.data.datasets[1].data = fail;
+    taskChart.update('none');
+
+    // Update summary table
+    const tbody = document.getElementById('summary-body');
+    tbody.innerHTML = data.summaries.map(s => `
+      <tr>
+        <td>${s.name}</td>
+        <td>${s.total}</td>
+        <td style="color:var(--color-success);font-weight:600">${s.successes||0}</td>
+        <td style="color:var(--color-danger);font-weight:600">${s.failures||0}</td>
+        <td class="duration">${Math.round(s.avgDurationMs||0)} ms</td>
+      </tr>`).join('');
+
+    // Update log table
+    const BADGE = { 'heartbeat-task':'badge-heartbeat','cleanup-task':'badge-cleanup','report-task':'badge-report' };
+    const logBody = document.getElementById('log-body');
+    logBody.innerHTML = data.logs.map((l,i) => `
+      <tr>
+        <td style="color:var(--color-muted)">${i+1}</td>
+        <td><span class="badge-task ${BADGE[l.taskName]||''}">${l.taskName}</span></td>
+        <td>
+          <span class="status-dot ${l.status==='SUCCESS'?'status-success':'status-failed'}"></span>
+          ${l.status}
+        </td>
+        <td><span class="thread-chip">${l.threadName}</span></td>
+        <td>${new Date(l.executedAt).toLocaleTimeString('en-GB')}</td>
+        <td><span class="duration">${l.durationMs} ms</span></td>
+      </tr>`).join('');
+
+    document.getElementById('last-refresh').textContent =
+      new Date().toLocaleTimeString('en-GB');
+
+  } catch(e) { console.error('Refresh failed:', e); }
+}
+
+setInterval(refresh, 5000); refresh();
+</script>
+</body>
+</html>
