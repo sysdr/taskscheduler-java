@@ -1,0 +1,43 @@
+spring:
+  application:
+    name: task-scheduler-day02
+  datasource:
+    url: jdbc:h2:mem:taskscheduler;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  h2.console:
+    enabled: true
+    path: /h2-console
+  jpa:
+    database-platform: org.hibernate.dialect.H2Dialect
+    hibernate.ddl-auto: create-drop
+    show-sql: false
+  thymeleaf.cache: false
+
+server:
+  port: 8080
+
+# ── Scheduler configuration ──────────────────────────────────────────────
+# Change these WITHOUT redeploying — just restart with new values.
+# In production: inject via K8s ConfigMap or env vars.
+scheduler:
+  pool-size: 5                       # set to 1 to see queue vs overlap behaviour
+
+  polling:
+    rate-ms: 10000                   # pollingTask fires every N ms
+
+  slow-rate:
+    enabled: true                    # set false to disable slowRateTask for demo
+
+  business:
+    cron: "0 0/30 9-17 * * MON-FRI" # change to "0 * * * * *" to see it fire every minute
+
+management:
+  endpoints.web.exposure.include: health,info,metrics,prometheus,scheduledtasks,threaddump
+  endpoint.health.show-details: always
+
+logging:
+  level:
+    com.taskscheduler: INFO
+    org.springframework.scheduling: DEBUG   # Day 2: see scheduler decisions in logs

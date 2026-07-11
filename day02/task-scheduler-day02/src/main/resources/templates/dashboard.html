@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head>
+  <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Task Scheduler · Day 02 · @Scheduled Deep Dive</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --navy:   #1F4E79; --blue:   #2E75B6; --orange: #FF6B35;
+      --teal:   #00897B; --bg:     #EFF6FF; --card:   #FFFFFF;
+      --border: #DBEAFE; --text:   #1E293B; --muted:  #64748B;
+      --shadow: 0 2px 14px rgba(31,78,121,.10);
+      --r: 12px; --rs: 8px;
+    }
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text)}
+
+    /* top bar */
+    .bar{background:var(--navy);height:58px;display:flex;align-items:center;
+         justify-content:space-between;padding:0 28px;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+    .bar-brand{display:flex;align-items:center;gap:10px;color:#fff;font-weight:700;font-size:1rem}
+    .badge{background:var(--orange);color:#fff;font-size:.62rem;font-weight:700;
+           padding:2px 8px;border-radius:20px;letter-spacing:.5px}
+    .bar-right{color:rgba(255,255,255,.8);font-size:.8rem;display:flex;gap:18px;align-items:center}
+    .dot{width:8px;height:8px;background:#4ADE80;border-radius:50%;display:inline-block;
+         animation:pulse 1.6s infinite}
+    @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(1.3)}}
+
+    /* layout */
+    .main{max-width:1280px;margin:0 auto;padding:24px 20px}
+    .grid-4{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-bottom:22px}
+    .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:22px}
+    .grid-3{display:grid;grid-template-columns:2fr 1fr;gap:16px;margin-bottom:22px}
+    @media(max-width:900px){.grid-2,.grid-3{grid-template-columns:1fr}}
+
+    /* cards */
+    .card{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);padding:18px 20px}
+    .stat{border-left:4px solid var(--navy)}
+    .stat.rate{border-color:var(--orange)}
+    .stat.delay{border-color:var(--teal)}
+    .stat.cron{border-color:#7C3AED}
+    .stat-label{font-size:.7rem;font-weight:700;color:var(--muted);
+                text-transform:uppercase;letter-spacing:.6px;margin-bottom:4px}
+    .stat-val{font-size:1.9rem;font-weight:800;color:var(--navy);line-height:1}
+    .stat.rate .stat-val{color:var(--orange)}
+    .stat.delay .stat-val{color:var(--teal)}
+    .stat.cron .stat-val{color:#7C3AED}
+    .stat-sub{font-size:.72rem;color:var(--muted);margin-top:3px}
+
+    /* section titles */
+    .sec{font-size:.75rem;font-weight:700;color:var(--navy);text-transform:uppercase;
+         letter-spacing:.8px;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+    .sec::after{content:'';flex:1;height:1px;background:var(--border)}
+
+    /* tables */
+    table{width:100%;border-collapse:collapse;font-size:.8rem}
+    th{text-align:left;padding:7px 10px;font-size:.68rem;font-weight:700;color:var(--muted);
+       text-transform:uppercase;letter-spacing:.5px;border-bottom:2px solid var(--border);
+       background:var(--bg)}
+    td{padding:8px 10px;border-bottom:1px solid var(--border)}
+    tr:hover td{background:#F8FAFF}
+    tr:last-child td{border:none}
+
+    /* badges */
+    .tag{display:inline-block;padding:2px 8px;border-radius:20px;font-size:.67rem;font-weight:700}
+    .tag-rate  {background:#FEE2E2;color:#B91C1C}
+    .tag-delay {background:#D1FAE5;color:#065F46}
+    .tag-cron  {background:#EDE9FE;color:#5B21B6}
+    .tag-ok    {background:#D1FAE5;color:#065F46}
+    .tag-fail  {background:#FEE2E2;color:#B91C1C}
+
+    .mono{font-family:'Fira Code','Courier New',monospace;font-size:.75rem;color:var(--muted)}
+    .chart-wrap{position:relative;height:180px}
+
+    /* cron validator */
+    .validator{display:flex;gap:10px;margin-bottom:12px}
+    .validator input{flex:1;padding:9px 12px;border:1.5px solid var(--border);border-radius:var(--rs);
+                     font-size:.85rem;font-family:monospace;outline:none;transition:.2s}
+    .validator input:focus{border-color:var(--blue)}
+    .validator button{padding:9px 18px;background:var(--navy);color:#fff;border:none;
+                      border-radius:var(--rs);font-weight:700;font-size:.82rem;cursor:pointer;
+                      transition:.2s}
+    .validator button:hover{background:var(--blue)}
+    .val-result{background:#F8FAFC;border:1px solid var(--border);border-radius:var(--rs);
+                padding:10px 14px;font-size:.82rem;min-height:48px}
+    .val-ok{color:var(--teal);font-weight:700}
+    .val-err{color:#B91C1C;font-weight:700}
+    .next-runs{margin-top:6px;font-size:.78rem;color:var(--muted)}
+
+    /* cheatsheet */
+    .cs-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;
+            padding:5px 0;border-bottom:1px solid var(--border);font-size:.78rem}
+    .cs-row:last-child{border:none}
+    .cs-expr{font-family:monospace;color:var(--navy);font-weight:600}
+
+    .refresh-info{font-size:.7rem;color:var(--muted);margin-bottom:8px}
+    #last-refresh{font-weight:700;color:var(--navy)}
+    #clock{font-size:.8rem}
+  </style>
+</head>
+<body>
+
+<div class="bar">
+  <div class="bar-brand">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+    </svg>
+    Task Scheduler
+    <span class="badge">DAY 02</span>
+    <span style="font-weight:400;opacity:.7;font-size:.85rem">@Scheduled Deep Dive</span>
+  </div>
+  <div class="bar-right">
+    <span><span class="dot"></span> Live</span>
+    <span id="clock">--:--:--</span>
+    <span>Pool size: <b th:text="${@environment.getProperty('scheduler.pool-size','5')}">5</b></span>
+  </div>
+</div>
+
+<div class="main">
+
+  <!-- stat cards -->
+  <div class="grid-4">
+    <div class="card stat"><div class="stat-label">Total Executions</div>
+      <div class="stat-val" id="s-total">0</div>
+      <div class="stat-sub">All tasks combined</div></div>
+    <div class="card stat rate"><div class="stat-label">fixedRate tasks</div>
+      <div class="stat-val" id="s-rate">0</div>
+      <div class="stat-sub">polling + slow-rate</div></div>
+    <div class="card stat delay"><div class="stat-label">fixedDelay tasks</div>
+      <div class="stat-val" id="s-delay">0</div>
+      <div class="stat-sub">maintenance + slow-delay</div></div>
+    <div class="card stat cron"><div class="stat-label">cron tasks</div>
+      <div class="stat-val" id="s-cron">0</div>
+      <div class="stat-sub">minute + business</div></div>
+  </div>
+
+  <!-- charts + summary -->
+  <div class="grid-2">
+    <div class="card">
+      <div class="sec">Executions per Task</div>
+      <div class="chart-wrap"><canvas id="barChart"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="sec">Avg Gap vs Avg Duration (ms)</div>
+      <div class="chart-wrap"><canvas id="gapChart"></canvas></div>
+    </div>
+  </div>
+
+  <!-- task summary table -->
+  <div class="card" style="margin-bottom:22px">
+    <div class="sec">Task Performance Summary</div>
+    <table>
+      <thead><tr>
+        <th>Task</th><th>Trigger</th><th>Runs</th>
+        <th>Success</th><th>Failed</th>
+        <th>Avg ms</th><th>Max ms</th><th>Avg Gap ms</th>
+      </tr></thead>
+      <tbody id="summary-body">
+        <tr th:each="s : ${summaries}">
+          <td th:text="${s.name}" style="font-weight:600"></td>
+          <td>
+            <span class="tag"
+                  th:classappend="${s.triggerType=='FIXED_RATE'} ? 'tag-rate'
+                               : (${s.triggerType=='FIXED_DELAY'} ? 'tag-delay' : 'tag-cron')"
+                  th:text="${s.triggerType}"></span>
+          </td>
+          <td th:text="${s.total}"></td>
+          <td style="color:#065F46;font-weight:600" th:text="${s.successes}"></td>
+          <td style="color:#B91C1C;font-weight:600" th:text="${s.failures}"></td>
+          <td class="mono" th:text="${#numbers.formatDecimal(s.avgDurationMs,1,0)} + ' ms'"></td>
+          <td class="mono" th:text="${s.maxDurationMs} + ' ms'"></td>
+          <td class="mono" th:text="${#numbers.formatDecimal(s.avgGapMs,1,0)} + ' ms'"></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- cron validator + cheatsheet -->
+  <div class="grid-3">
+    <div class="card">
+      <div class="sec">Cron Expression Validator</div>
+      <div class="validator">
+        <input id="cron-input" type="text" placeholder='e.g. 0 0 9 * * MON-FRI'
+               value="0 * * * * *"/>
+        <button onclick="validateCron()">Validate</button>
+      </div>
+      <div class="val-result" id="cron-result">Enter a Spring (6-field) or Unix (5-field) cron expression above.</div>
+
+      <div class="sec" style="margin-top:18px">Execution Log</div>
+      <div class="refresh-info">Auto-refresh every 5s · Last: <span id="last-refresh">—</span></div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>#</th><th>Task</th><th>Type</th><th>Status</th>
+            <th>Thread</th><th>Time</th><th>Dur</th><th>Gap</th></tr></thead>
+          <tbody id="log-body">
+            <tr th:each="l,i : ${logs}">
+              <td class="mono" th:text="${i.count}"></td>
+              <td style="font-weight:600;font-size:.78rem" th:text="${l.taskName}"></td>
+              <td><span class="tag"
+                        th:classappend="${l.triggerType=='FIXED_RATE'} ? 'tag-rate'
+                                     : (${l.triggerType=='FIXED_DELAY'} ? 'tag-delay' : 'tag-cron')"
+                        th:text="${l.triggerType}"></span></td>
+              <td><span class="tag"
+                        th:classappend="${l.status.name()=='SUCCESS'} ? 'tag-ok' : 'tag-fail'"
+                        th:text="${l.status}"></span></td>
+              <td class="mono" style="font-size:.7rem" th:text="${l.threadName}"></td>
+              <td class="mono" th:text="${#temporals.format(l.executedAt,'HH:mm:ss')}"></td>
+              <td class="mono" th:text="${l.durationMs} + 'ms'"></td>
+              <td class="mono" th:text="${l.gapFromPreviousMs} + 'ms'"></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- cron cheatsheet -->
+    <div class="card">
+      <div class="sec">Spring Cron Cheatsheet</div>
+      <div style="font-size:.72rem;color:var(--muted);margin-bottom:8px">
+        Spring: <b>second minute hour day month weekday</b> (6 fields)<br>
+        Unix:   minute hour day month weekday (5 fields — no seconds)
+      </div>
+      <div class="cs-row" style="font-weight:700;color:var(--muted)">
+        <span>Expression</span><span>Description</span><span>Unix equiv</span>
+      </div>
+      <div class="cs-row" th:each="c : ${cheatSheet}">
+        <span class="cs-expr" th:text="${c.expression}"></span>
+        <span th:text="${c.description}"></span>
+        <span class="mono" th:text="${c.unix_equiv}"></span>
+      </div>
+      <div style="margin-top:12px;padding:10px;background:#FFFBEB;border-radius:8px;
+                  border-left:3px solid #F59E0B;font-size:.78rem">
+        <b>⚠️ Common mistake:</b> copying a Unix 5-field expression into Spring.
+        <code>*/5 * * * *</code> is valid Unix ("every 5 min") but
+        <b>invalid Spring</b>. Spring equivalent: <code>0 */5 * * * *</code>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// Clock
+setInterval(() => {
+  document.getElementById('clock').textContent = new Date().toLocaleTimeString('en-GB');
+}, 1000);
+
+// Charts
+const barCtx = document.getElementById('barChart').getContext('2d');
+const gapCtx = document.getElementById('gapChart').getContext('2d');
+
+let barChart = new Chart(barCtx, {
+  type: 'bar',
+  data: { labels:[], datasets:[
+    {label:'Success',data:[],backgroundColor:'#00897B',borderRadius:4},
+    {label:'Failed', data:[],backgroundColor:'#C62828',borderRadius:4},
+  ]},
+  options:{responsive:true,maintainAspectRatio:false,
+    plugins:{legend:{position:'bottom',labels:{font:{size:10}}}},
+    scales:{x:{grid:{display:false}},y:{beginAtZero:true,ticks:{precision:0}}}}
+});
+
+let gapChart = new Chart(gapCtx, {
+  type: 'bar',
+  data: { labels:[], datasets:[
+    {label:'Avg Gap (ms)',     data:[],backgroundColor:'rgba(31,78,121,.6)', borderRadius:4},
+    {label:'Avg Duration (ms)',data:[],backgroundColor:'rgba(255,107,53,.6)',borderRadius:4},
+  ]},
+  options:{responsive:true,maintainAspectRatio:false,
+    plugins:{legend:{position:'bottom',labels:{font:{size:10}}}},
+    scales:{x:{grid:{display:false}},y:{beginAtZero:true}}}
+});
+
+// Live refresh
+const BADGE = {
+  'FIXED_RATE':'<span class="tag tag-rate">FIXED_RATE</span>',
+  'FIXED_DELAY':'<span class="tag tag-delay">FIXED_DELAY</span>',
+  'CRON':'<span class="tag tag-cron">CRON</span>',
+};
+async function refresh() {
+  try {
+    const d = await fetch('/api/tasks/live').then(r=>r.json());
+    document.getElementById('s-total').textContent  = d.totalRuns;
+    document.getElementById('s-rate').textContent   =
+      d.summaries.filter(s=>s.triggerType==='FIXED_RATE').reduce((a,s)=>a+(s.total||0),0);
+    document.getElementById('s-delay').textContent  =
+      d.summaries.filter(s=>s.triggerType==='FIXED_DELAY').reduce((a,s)=>a+(s.total||0),0);
+    document.getElementById('s-cron').textContent   =
+      d.summaries.filter(s=>s.triggerType==='CRON').reduce((a,s)=>a+(s.total||0),0);
+
+    // update bar chart
+    barChart.data.labels = d.summaries.map(s=>s.name.replace('-task',''));
+    barChart.data.datasets[0].data = d.summaries.map(s=>s.successes||0);
+    barChart.data.datasets[1].data = d.summaries.map(s=>s.failures||0);
+    barChart.update('none');
+
+    // update gap chart
+    gapChart.data.labels = d.summaries.map(s=>s.name.replace('-task',''));
+    gapChart.data.datasets[0].data = d.summaries.map(s=>Math.round(s.avgGapMs||0));
+    gapChart.data.datasets[1].data = d.summaries.map(s=>Math.round(s.avgDurationMs||0));
+    gapChart.update('none');
+
+    // summary table
+    document.getElementById('summary-body').innerHTML =
+      d.summaries.map(s=>`<tr>
+        <td style="font-weight:600;font-size:.78rem">${s.name}</td>
+        <td>${BADGE[s.triggerType]||s.triggerType}</td>
+        <td>${s.total}</td>
+        <td style="color:#065F46;font-weight:600">${s.successes||0}</td>
+        <td style="color:#B91C1C;font-weight:600">${s.failures||0}</td>
+        <td class="mono">${Math.round(s.avgDurationMs||0)} ms</td>
+        <td class="mono">${s.maxDurationMs||0} ms</td>
+        <td class="mono">${Math.round(s.avgGapMs||0)} ms</td>
+      </tr>`).join('');
+
+    // log table
+    document.getElementById('log-body').innerHTML =
+      d.logs.map((l,i)=>`<tr>
+        <td class="mono">${i+1}</td>
+        <td style="font-weight:600;font-size:.78rem">${l.taskName}</td>
+        <td>${BADGE[l.triggerType]||l.triggerType}</td>
+        <td><span class="tag ${l.status==='SUCCESS'?'tag-ok':'tag-fail'}">${l.status}</span></td>
+        <td class="mono" style="font-size:.7rem">${l.threadName}</td>
+        <td class="mono">${new Date(l.executedAt).toLocaleTimeString('en-GB')}</td>
+        <td class="mono">${l.durationMs}ms</td>
+        <td class="mono">${l.gapFromPreviousMs}ms</td>
+      </tr>`).join('');
+
+    document.getElementById('last-refresh').textContent = new Date().toLocaleTimeString('en-GB');
+  } catch(e){ console.error(e); }
+}
+setInterval(refresh, 5000); refresh();
+
+// Cron validator
+async function validateCron() {
+  const expr = document.getElementById('cron-input').value.trim();
+  const el   = document.getElementById('cron-result');
+  if (!expr) { el.innerHTML = 'Enter an expression first.'; return; }
+  try {
+    const r = await fetch('/api/cron/validate',{
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({expression: expr})
+    }).then(r=>r.json());
+    if (r.valid) {
+      el.innerHTML = `<span class="val-ok">✅ Valid ${r.formatDetected}</span><br>
+        <b>${r.description}</b>
+        <div class="next-runs">Next 5 executions:<br>
+          ${r.nextExecutions.map(t=>`• ${t}`).join('<br>')}
+        </div>`;
+    } else {
+      el.innerHTML = `<span class="val-err">❌ Invalid</span><br>${r.errorMessage}`;
+    }
+  } catch(e){ el.innerHTML = 'Validation error: ' + e.message; }
+}
+document.getElementById('cron-input').addEventListener('keyup', e=>{
+  if(e.key==='Enter') validateCron();
+});
+</script>
+</body>
+</html>
