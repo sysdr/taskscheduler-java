@@ -1,0 +1,19 @@
+version: '3.9'
+services:
+  app:
+    build: .
+    container_name: task-scheduler-day03
+    ports:
+      - "8080:8080"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - SCHEDULER_POOL_SCHEDULER_SIZE=5
+      - SCHEDULER_POOL_IO_CORE_SIZE=10
+      - SCHEDULER_POOL_IO_MAX_SIZE=50
+    healthcheck:
+      test: ["CMD","wget","-qO-","http://localhost:8080/api/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped

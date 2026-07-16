@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head>
+  <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Task Scheduler · Day 03 · ThreadPool Deep Dive</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --navy:#1F4E79; --blue:#2E75B6; --orange:#FF6B35; --teal:#00897B;
+      --cpu:#7C3AED; --bg:#EFF6FF; --card:#FFFFFF; --border:#DBEAFE;
+      --text:#1E293B; --muted:#64748B; --shadow:0 2px 14px rgba(31,78,121,.10);
+      --r:12px; --rs:8px;
+    }
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    body{font-family:'Inter','Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text)}
+    .bar{background:var(--navy);height:58px;display:flex;align-items:center;
+         justify-content:space-between;padding:0 28px;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+    .bar-brand{display:flex;align-items:center;gap:10px;color:#fff;font-weight:700;font-size:1rem}
+    .badge{background:var(--orange);color:#fff;font-size:.62rem;font-weight:700;
+           padding:2px 8px;border-radius:20px;letter-spacing:.5px}
+    .bar-right{color:rgba(255,255,255,.8);font-size:.8rem;display:flex;gap:18px;align-items:center}
+    .dot{width:8px;height:8px;background:#4ADE80;border-radius:50%;display:inline-block;
+         animation:pulse 1.6s infinite}
+    @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(1.3)}}
+    .main{max-width:1280px;margin:0 auto;padding:24px 20px}
+    .grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:22px}
+    .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:22px}
+    .grid-32{display:grid;grid-template-columns:2fr 1fr;gap:16px;margin-bottom:22px}
+    @media(max-width:900px){.grid-3,.grid-2,.grid-32{grid-template-columns:1fr}}
+    .card{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);padding:18px 20px}
+    .pool-card{border-left:4px solid var(--navy)}
+    .pool-card.io{border-color:var(--orange)}
+    .pool-card.cpu{border-color:var(--cpu)}
+    .pool-name{font-size:.75rem;font-weight:800;color:var(--muted);text-transform:uppercase;
+               letter-spacing:.8px;margin-bottom:6px}
+    .pool-stat-row{display:flex;gap:20px;margin-bottom:8px}
+    .pool-stat{display:flex;flex-direction:column;gap:2px}
+    .pool-stat-val{font-size:1.6rem;font-weight:800;color:var(--navy);line-height:1}
+    .pool-stat-lbl{font-size:.68rem;color:var(--muted)}
+    .pool-bar{height:8px;background:#E2E8F0;border-radius:4px;overflow:hidden;margin:8px 0}
+    .pool-bar-fill{height:100%;border-radius:4px;transition:width .5s ease;background:var(--teal)}
+    .pool-bar-fill.warn{background:var(--orange)}
+    .pool-bar-fill.crit{background:#C62828}
+    .pool-status{display:inline-block;padding:2px 8px;border-radius:20px;font-size:.68rem;font-weight:700}
+    .status-healthy{background:#D1FAE5;color:#065F46}
+    .status-pressure{background:#FEF3C7;color:#92400E}
+    .status-saturated{background:#FEE2E2;color:#B91C1C}
+    .sec{font-size:.75rem;font-weight:700;color:var(--navy);text-transform:uppercase;
+         letter-spacing:.8px;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+    .sec::after{content:'';flex:1;height:1px;background:var(--border)}
+    table{width:100%;border-collapse:collapse;font-size:.8rem}
+    th{text-align:left;padding:7px 10px;font-size:.68rem;font-weight:700;color:var(--muted);
+       text-transform:uppercase;letter-spacing:.5px;border-bottom:2px solid var(--border);background:var(--bg)}
+    td{padding:8px 10px;border-bottom:1px solid var(--border)}
+    tr:hover td{background:#F8FAFF} tr:last-child td{border:none}
+    .mono{font-family:'Fira Code','Courier New',monospace;font-size:.75rem;color:var(--muted)}
+    .tag{display:inline-block;padding:2px 8px;border-radius:20px;font-size:.67rem;font-weight:700}
+    .t-sched{background:#DBEAFE;color:#1E40AF} .t-io{background:#FEE2E2;color:#B45309}
+    .t-cpu{background:#EDE9FE;color:#5B21B6}
+    .t-ok{background:#D1FAE5;color:#065F46} .t-fail{background:#FEE2E2;color:#B91C1C}
+    .chart-wrap{position:relative;height:180px}
+    .formula-box{background:#1E293B;color:#E2E8F0;border-radius:var(--rs);
+                 padding:14px;font-family:monospace;font-size:.8rem;margin-bottom:14px}
+    .formula-box b{color:#FF6B35} .formula-box span{color:#4ADE80}
+    .formula-inputs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:12px}
+    .formula-inputs label{font-size:.75rem;font-weight:600;color:var(--muted);display:block;margin-bottom:3px}
+    .formula-inputs input{width:100%;padding:7px 10px;border:1.5px solid var(--border);
+                          border-radius:var(--rs);font-size:.85rem;outline:none}
+    .formula-inputs input:focus{border-color:var(--blue)}
+    .calc-btn{padding:8px 18px;background:var(--navy);color:#fff;border:none;
+              border-radius:var(--rs);font-weight:700;cursor:pointer;font-size:.82rem}
+    .calc-result{margin-top:10px;background:#F0FDF4;border:1px solid #A7F3D0;
+                 border-radius:var(--rs);padding:10px;font-size:.82rem;min-height:36px}
+    .refresh-info{font-size:.7rem;color:var(--muted);margin-bottom:8px}
+  </style>
+</head>
+<body>
+<div class="bar">
+  <div class="bar-brand">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+    </svg>
+    Task Scheduler <span class="badge">DAY 03</span>
+    <span style="font-weight:400;opacity:.7;font-size:.85rem">ThreadPool Deep Dive</span>
+  </div>
+  <div class="bar-right">
+    <span><span class="dot"></span> Live</span>
+    <span id="clock">--:--:--</span>
+    <span id="total-runs-bar">0 total runs</span>
+  </div>
+</div>
+
+<div class="main">
+
+  <!-- Pool health cards -->
+  <div class="sec">Thread Pool Health — Live</div>
+  <div class="grid-3" id="pool-cards">
+    <div th:each="entry : ${pools}" class="card pool-card"
+         th:classappend="${entry.key == 'ts-io'} ? ' io' : (${entry.key == 'ts-cpu'} ? ' cpu' : '')">
+      <div class="pool-name" th:text="${entry.key}">pool</div>
+      <div class="pool-stat-row">
+        <div class="pool-stat">
+          <span class="pool-stat-val" th:text="${entry.value.activeCount}">0</span>
+          <span class="pool-stat-lbl">active</span>
+        </div>
+        <div class="pool-stat">
+          <span class="pool-stat-val" th:text="${entry.value.poolSize}">0</span>
+          <span class="pool-stat-lbl">pool size</span>
+        </div>
+        <div class="pool-stat">
+          <span class="pool-stat-val" th:text="${entry.value.queuedCount}">0</span>
+          <span class="pool-stat-lbl">queued</span>
+        </div>
+        <div class="pool-stat">
+          <span class="pool-stat-val" th:text="${entry.value.completedCount}">0</span>
+          <span class="pool-stat-lbl">completed</span>
+        </div>
+      </div>
+      <div class="pool-bar">
+        <div class="pool-bar-fill"
+             th:style="${'width:' + entry.value.utilisationPct + '%;'}"
+             th:classappend="${entry.value.utilisationPct >= 90} ? ' crit' : (${entry.value.utilisationPct >= 70} ? ' warn' : '')">
+        </div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <span class="mono" th:text="${entry.value.utilisationPct} + '% utilised'"></span>
+        <span class="pool-status"
+              th:classappend="${entry.value.status == 'HEALTHY'} ? 'status-healthy'
+                           : (${entry.value.status == 'UNDER PRESSURE'} ? 'status-pressure' : 'status-saturated')"
+              th:text="${entry.value.status}">HEALTHY</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Charts -->
+  <div class="grid-2">
+    <div class="card">
+      <div class="sec">Executions per Task</div>
+      <div class="chart-wrap"><canvas id="barChart"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="sec">Pool Utilisation % (live)</div>
+      <div class="chart-wrap"><canvas id="utilChart"></canvas></div>
+    </div>
+  </div>
+
+  <!-- Pool sizing calculator + log table -->
+  <div class="grid-32">
+    <div class="card">
+      <div class="sec">Execution Log — Pool Column Shows Which Pool Ran Each Task</div>
+      <div class="refresh-info">Auto-refresh every 4s — watch pool column change per task type</div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>#</th><th>Task</th><th>Pool</th><th>Status</th>
+            <th>Thread</th><th>Time</th><th>Dur</th><th>Gap</th></tr></thead>
+          <tbody id="log-body">
+            <tr th:each="l,i : ${logs}">
+              <td class="mono" th:text="${i.count}"></td>
+              <td style="font-weight:600;font-size:.78rem" th:text="${l.taskName}"></td>
+              <td><span class="tag"
+                        th:classappend="${l.poolName == 'ts-sched'} ? 't-sched'
+                                     : (${l.poolName == 'ts-io'} ? 't-io' : 't-cpu')"
+                        th:text="${l.poolName}"></span></td>
+              <td><span class="tag" th:classappend="${l.status.name()=='SUCCESS'}?'t-ok':'t-fail'"
+                        th:text="${l.status}"></span></td>
+              <td class="mono" style="font-size:.7rem" th:text="${l.threadName}"></td>
+              <td class="mono" th:text="${#temporals.format(l.executedAt,'HH:mm:ss')}"></td>
+              <td class="mono" th:text="${l.durationMs}+'ms'"></td>
+              <td class="mono" th:text="${l.gapFromPreviousMs}+'ms'"></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="sec">Pool Sizing Calculator</div>
+      <div class="formula-box">
+        <b>pool_size</b> = tasks/s × dur_s × (1 + <span>blocking_ratio</span>)<br><br>
+        blocking_ratio:<br>
+        <span>0</span> = pure CPU compute<br>
+        <span>4</span> = 80% IO wait (DB, HTTP)<br>
+        <span>9</span> = 90% IO wait (slow APIs)
+      </div>
+      <div class="formula-inputs">
+        <div>
+          <label>Tasks / second</label>
+          <input id="f-tps" type="number" value="1" min="0.1" step="0.1"/>
+        </div>
+        <div>
+          <label>Avg duration (sec)</label>
+          <input id="f-dur" type="number" value="2" min="0.1" step="0.1"/>
+        </div>
+        <div>
+          <label>Blocking ratio</label>
+          <input id="f-br" type="number" value="4" min="0" step="0.5"/>
+        </div>
+      </div>
+      <button class="calc-btn" onclick="calculate()">Calculate</button>
+      <div class="calc-result" id="calc-result">
+        Enter values and click Calculate.
+      </div>
+
+      <div class="sec" style="margin-top:18px">Task Summary</div>
+      <table>
+        <thead><tr><th>Task</th><th>Pool</th><th>Runs</th><th>Avg ms</th><th>Max ms</th></tr></thead>
+        <tbody id="summary-body">
+          <tr th:each="s : ${summaries}">
+            <td style="font-weight:600;font-size:.78rem" th:text="${s.name}"></td>
+            <td><span class="tag"
+                      th:classappend="${s.poolName=='ts-sched'}?'t-sched':(${s.poolName=='ts-io'}?'t-io':'t-cpu')"
+                      th:text="${s.poolName}"></span></td>
+            <td th:text="${s.total}"></td>
+            <td class="mono" th:text="${#numbers.formatDecimal(s.avgDurationMs,1,0)}+'ms'"></td>
+            <td class="mono" th:text="${s.maxDurationMs}+'ms'"></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+setInterval(()=>{ document.getElementById('clock').textContent=new Date().toLocaleTimeString('en-GB'); },1000);
+
+const POOL_COLORS = {'ts-sched':'#1F4E79','ts-io':'#FF6B35','ts-cpu':'#7C3AED'};
+const TAG = {
+  'ts-sched':'<span class="tag t-sched">ts-sched</span>',
+  'ts-io':'<span class="tag t-io">ts-io</span>',
+  'ts-cpu':'<span class="tag t-cpu">ts-cpu</span>'
+};
+
+const barCtx  = document.getElementById('barChart').getContext('2d');
+const utilCtx = document.getElementById('utilChart').getContext('2d');
+
+let barChart = new Chart(barCtx,{
+  type:'bar',
+  data:{labels:[],datasets:[{label:'Runs',data:[],backgroundColor:[],borderRadius:4}]},
+  options:{responsive:true,maintainAspectRatio:false,
+    plugins:{legend:{display:false}},
+    scales:{x:{grid:{display:false}},y:{beginAtZero:true,ticks:{precision:0}}}}
+});
+
+let utilChart = new Chart(utilCtx,{
+  type:'doughnut',
+  data:{labels:['ts-sched','ts-io','ts-cpu'],
+        datasets:[{data:[0,0,0],backgroundColor:['#1F4E79','#FF6B35','#7C3AED'],
+                   borderWidth:2,borderColor:'#fff'}]},
+  options:{responsive:true,maintainAspectRatio:false,
+    plugins:{legend:{position:'bottom',labels:{font:{size:10}}}}}
+});
+
+async function refresh(){
+  try{
+    const d = await fetch('/api/tasks/live').then(r=>r.json());
+    document.getElementById('total-runs-bar').textContent = d.totalRuns + ' total runs';
+
+    // bar chart
+    barChart.data.labels = d.summaries.map(s=>s.name.replace('-task',''));
+    barChart.data.datasets[0].data = d.summaries.map(s=>s.total||0);
+    barChart.data.datasets[0].backgroundColor = d.summaries.map(s=>POOL_COLORS[s.poolName]||'#94A3B8');
+    barChart.update('none');
+
+    // util doughnut
+    const pools = d.pools;
+    utilChart.data.datasets[0].data = [
+      pools['ts-sched']?.utilisationPct||0,
+      pools['ts-io']?.utilisationPct||0,
+      pools['ts-cpu']?.utilisationPct||0
+    ];
+    utilChart.update('none');
+
+    // pool cards
+    const poolNames = ['ts-sched','ts-io','ts-cpu'];
+    const cards = document.querySelectorAll('.pool-card');
+    poolNames.forEach((name,i)=>{
+      const p = pools[name]; if(!p||!cards[i]) return;
+      const vals = cards[i].querySelectorAll('.pool-stat-val');
+      vals[0].textContent = p.activeCount;
+      vals[1].textContent = p.poolSize;
+      vals[2].textContent = p.queuedCount;
+      vals[3].textContent = p.completedCount;
+      const fill = cards[i].querySelector('.pool-bar-fill');
+      fill.style.width = p.utilisationPct + '%';
+      fill.className = 'pool-bar-fill' + (p.utilisationPct>=90?' crit':p.utilisationPct>=70?' warn':'');
+      const mono = cards[i].querySelector('.mono');
+      mono.textContent = p.utilisationPct + '% utilised';
+      const st = cards[i].querySelector('.pool-status');
+      st.textContent = p.status;
+      st.className = 'pool-status ' + (p.status==='HEALTHY'?'status-healthy':p.status==='UNDER PRESSURE'?'status-pressure':'status-saturated');
+    });
+
+    // log table
+    document.getElementById('log-body').innerHTML = d.logs.map((l,i)=>`<tr>
+      <td class="mono">${i+1}</td>
+      <td style="font-weight:600;font-size:.78rem">${l.taskName}</td>
+      <td>${TAG[l.poolName]||l.poolName}</td>
+      <td><span class="tag ${l.status==='SUCCESS'?'t-ok':'t-fail'}">${l.status}</span></td>
+      <td class="mono" style="font-size:.7rem">${l.threadName}</td>
+      <td class="mono">${new Date(l.executedAt).toLocaleTimeString('en-GB')}</td>
+      <td class="mono">${l.durationMs}ms</td>
+      <td class="mono">${l.gapFromPreviousMs}ms</td>
+    </tr>`).join('');
+
+    // summary
+    document.getElementById('summary-body').innerHTML = d.summaries.map(s=>`<tr>
+      <td style="font-weight:600;font-size:.78rem">${s.name}</td>
+      <td>${TAG[s.poolName]||s.poolName}</td>
+      <td>${s.total}</td>
+      <td class="mono">${Math.round(s.avgDurationMs||0)}ms</td>
+      <td class="mono">${s.maxDurationMs||0}ms</td>
+    </tr>`).join('');
+  } catch(e){ console.error(e); }
+}
+setInterval(refresh,4000); refresh();
+
+async function calculate(){
+  const tps = parseFloat(document.getElementById('f-tps').value)||1;
+  const dur = parseFloat(document.getElementById('f-dur').value)||2;
+  const br  = parseFloat(document.getElementById('f-br').value)||4;
+  const r = await fetch(`/api/pool/sizing?tasksPerSecond=${tps}&avgDurationSeconds=${dur}&blockingRatio=${br}`)
+              .then(r=>r.json());
+  document.getElementById('calc-result').innerHTML =
+    `<b>Theoretical minimum:</b> ${r.theoreticalMinimum} threads<br>
+     <b style="color:#00897B">Recommended (+ 25% headroom): ${r.recommendedWithHeadroom} threads</b><br>
+     <small style="color:#64748B">Formula: ${tps} t/s × ${dur}s × (1 + ${br}) = ${(tps*dur*(1+br)).toFixed(1)}</small>`;
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+# Task Scheduler — Day 03: System Requirements
+#
+# This is a Java/Maven project. Install the tools below before building.
+
+# Required
+java>=17          # OpenJDK 17 or later (full JDK, not JRE-only)
+maven>=3.8        # Apache Maven 3.8+
+
+# Optional
+docker>=20.10     # For containerized runs (docker compose up)
+docker-compose>=2 # Included with modern Docker Desktop / Docker Engine
+
+# Verify installations:
+#   java -version
+#   javac -version    # must exist (confirms full JDK, not JRE-only)
+#   mvn -version
+#   docker --version
+
+# If Maven fails with "release version 17 not supported", set JAVA_HOME to a JDK:
+#   export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+#   export PATH="$JAVA_HOME/bin:$PATH"

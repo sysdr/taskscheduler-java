@@ -1,0 +1,49 @@
+spring:
+  application.name: task-scheduler-day03
+  datasource:
+    url: jdbc:h2:mem:taskscheduler;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  h2.console.enabled: true
+  jpa:
+    database-platform: org.hibernate.dialect.H2Dialect
+    hibernate.ddl-auto: create-drop
+    show-sql: false
+  thymeleaf.cache: false
+
+server.port: 8080
+
+# ── Pool configuration — change these to see the effect live ─────────────
+scheduler:
+  pool:
+    # SCHEDULER pool: drives @Scheduled triggers
+    # Rule: >= number of @Scheduled methods in the app (we have 5 today)
+    scheduler-size: 5
+
+    # IO pool: for @Async("ioTaskExecutor") — high blocking ratio
+    # blocking_ratio = 4 means 80% wait on IO
+    # formula: peak_concurrent_tasks × (1 + 4) = tasks × 5
+    io-core-size: 10
+    io-max-size: 50
+    io-queue-capacity: 100
+
+    # CPU pool: for @Async("cpuTaskExecutor") — CPU bound
+    # formula: availableProcessors + 1 (set automatically in code)
+
+  # To trigger pool exhaustion demo:
+  # Start app with: java -Dscheduler.exhaust.enabled=true -jar ...
+  exhaust.enabled: false
+
+management:
+  endpoints.web.exposure.include: >
+    health,info,metrics,prometheus,scheduledtasks,threaddump
+  endpoint:
+    health.show-details: always
+    threaddump.enabled: true
+
+logging:
+  pattern.console: "%d{HH:mm:ss} [%thread] [%X{taskName}] [%X{executionId}] %-5level %msg%n"
+  level:
+    com.taskscheduler: INFO
+    org.springframework.scheduling: INFO
